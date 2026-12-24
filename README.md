@@ -11,6 +11,7 @@ Schemaplan einer Doppelhaushälfte, abgeleitet aus 31 Fotos (EG, OG, DG) und Ang
 | `plan/index.html` | Interaktiver Schemaplan (SVG, keine Abhängigkeiten) |
 | `docs/00-aufnahme.md` | Fotoanalyse, Korrekturen, offene Fragen |
 | `docs/01-plan-konzept.md` | Koordinaten, Methode, Phasen und Tasks |
+| `uebersetzer/` | Eigenständiges Werkzeug: hört Niederländisch, schreibt Deutsch ([README](uebersetzer/README.md)) |
 
 ## Nächste Schritte
 1. Offene Fragen in `docs/00-aufnahme.md` beantworten.
