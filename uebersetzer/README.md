@@ -11,6 +11,16 @@ Hört Niederländisch über das Mikrofon und schreibt fortlaufend Deutsch mit. E
 4. Mitlesen. Der neueste Satz steht unten und groß.
 5. Knopf noch einmal drücken zum Beenden, dann **Kopieren** oder **Sichern** (`.md` mit Uhrzeit, Deutsch und Original).
 
+### Am Handy: Tastatur-Diktat
+Am Handy bekommt die Seite in claude.ai kein Mikrofon, weder in der Claude-App noch in Chrome. Zuhören kann aber die Tastatur.
+
+1. Einmalig Niederländisch als Tastatursprache hinzufügen.
+   - Android (Gboard): Einstellungen der Tastatur → Sprachen → Tastatur hinzufügen → Niederländisch
+   - iPhone: Einstellungen → Allgemein → Tastatur → Tastaturen → Tastatur hinzufügen → Niederländisch
+2. Artifact öffnen, Mikrofonknopf antippen, einmal Claude erlauben, noch einmal antippen.
+3. Tastatur auf Niederländisch stellen und **deren** Mikrofon drücken.
+4. Sprechen lassen. Nach jeder Pause von 1,5 s wird das Neue übersetzt.
+
 ### Weg B: ohne claude.ai
 1. `index.html` herunterladen und in Chrome (ab 138) oder Edge (ab 148) am Rechner öffnen.
 2. Mikrofonknopf drücken, Mikrofon erlauben.
@@ -25,7 +35,8 @@ Weg B nutzt den Übersetzer des Browsers. Er kostet kein Claude-Limit, übersetz
 
 | Anzeige | Bedeutung und Lösung |
 |---|---|
-| Diese Ansicht gibt kein Mikrofon frei | App oder Browser kann es nicht. In Chrome am Rechner öffnen oder Weg B |
+| Diese Ansicht gibt kein Mikrofon frei | Der Browser kann es nicht. In Chrome am Rechner öffnen oder Weg B |
+| Unsinn statt Niederländisch | Die Tastatur steht noch auf Deutsch |
 | Wartet auf deine Freigabe | Ein Fenster ist offen. „Allow“ oder „Erlauben“ drücken |
 | Ich höre noch nichts | Falsches Mikrofon oder Ton zu leise |
 
@@ -43,8 +54,8 @@ Weg B nutzt den Übersetzer des Browsers. Er kostet kein Claude-Limit, übersetz
 | Umgebung | Hören |
 |---|---|
 | Chrome/Edge am Rechner, Claude-Desktop-App | Claude-Diktat, fest auf `nl` |
-| Safari, Chrome am Handy | Spracherkennung des Browsers, `nl-NL` |
-| Claude-App am Handy | kein Mikrofon in der Seite. Ersatz: niederländische Tastatur und deren Diktiertaste ins Textfeld |
+| Safari am Mac | Spracherkennung des Browsers, `nl-NL` |
+| Handy, App und Browser | Mikrofon der Tastatur, siehe oben |
 
 ## So funktioniert es
 1. **Hören:** Claude-Diktat. Falls es nicht verfügbar ist, die Spracherkennung des Browsers.
@@ -76,16 +87,18 @@ Rückmeldung: Es wird nichts mitgeschrieben und nichts übersetzt.
 - [x] 2.4 Hinweis nach 12 s ohne Sprache
 - [x] 2.5 Selbsttest mit kopierbarer Diagnose
 - [x] 2.6 Weg B ohne claude.ai
-- [ ] 2.7 Ursache auf dem echten Gerät mit der Diagnose bestätigen
+- [x] 2.7 Ursache bestätigt: Getestet wurde am Handy, dort erscheint keine Mikrofon-Freigabe
+- [x] 2.8 Tastatur-Diktat am Handy mit automatischer Übersetzung in jeder Pause (v3)
 
 ### Phase 3: Praxistest
 - [ ] 3.1 Echtes Mikrofon am Rechner
-- [ ] 3.2 Handy: Safari und Chrome
+- [ ] 3.2 Tastatur-Diktat auf echtem Android und iPhone
 - [ ] 3.3 Pausenlänge (1,3 s) an echte Gespräche anpassen
 
 ### Phase 4: Ideen
 - [ ] 4.1 Rückrichtung: Deutsch sprechen, Niederländisch vorlesen
-- [ ] 4.2 Eigene Wortliste für Namen und Fachbegriffe
+- [ ] 4.2 Eigene Webseite mit echtem Mikrofon am Handy. Der eingebaute Übersetzer kommt in Chrome für Android erst mit Version 161, bis dahin braucht sie einen anderen Übersetzer
+- [ ] 4.3 Eigene Wortliste für Namen und Fachbegriffe
 
 ## Änderungen einspielen
 `uebersetzer/index.html` ist die Quelle. Nach einer Änderung die Datei im selben Artifact als neue Version veröffentlichen. Benötigte Freigaben: `dictation`, `speech`, `sample`, `downloads`.

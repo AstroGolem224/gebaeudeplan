@@ -77,6 +77,7 @@ h1{margin:0;font-size:clamp(24px,2.7vw,36px);line-height:1.05;font-weight:800;le
  #mic{--ring:.4;width:84px;grid-row:1/3;align-self:center}
  #state{margin:0;align-self:end;font-size:17px}#live{font-size:16px;max-height:4.2em;min-height:2.8em;max-width:none}
  #toast{bottom:auto;top:66px}
+ .keys #talk,.keys #foot{display:none}.keys #say{padding-block:12px}
 }
 @media(max-height:560px) and (min-width:821px){#mic{width:96px}#say{gap:8px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
@@ -401,7 +402,8 @@ function heardFinal(text) {
 let engine = null, dict = null, listening = false, phase = 'idle';
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 const IDLE = 'Antippen und sprechen lassen';
-const NOMIC = 'Diese Ansicht gibt kein Mikrofon frei. Öffne die Seite in Chrome am Rechner, oder diktiere mit niederländischer Tastatur ins Textfeld.';
+const NOMIC = 'Diese Ansicht gibt kein Mikrofon frei. Öffne die Seite in Chrome am Rechner.';
+const KEYS = 'Hier hört deine Tastatur zu. Antippen, Tastatur auf Nederlands stellen, dann ihr Mikrofon drücken.';
 const say = text => { $('state').textContent = text; };
 
 function setState(st, text) {
@@ -416,10 +418,14 @@ function setState(st, text) {
   if (st === 'idle') { if (guess) { buf += ' ' + guess; guess = ''; } flush(); }
 }
 const AGAIN = 'Freigegeben. Jetzt drücken und sprechen lassen';
-function noMic() { engine = 'none'; $('mic').disabled = true; say(NOMIC); ev('kein Mikrofon in dieser Ansicht'); }
+function noMic() {
+  engine = 'none'; ev('kein Mikrofon in dieser Ansicht');
+  // Handy: Die Tastatur darf hören, auch wenn die Seite es nicht darf.
+  $('mic').disabled = !MOBILE; say(MOBILE ? KEYS : NOMIC);
+}
 async function toBrowser(quiet) {
   if (SR) await readGrants('speech');
-  if (!SR || grant.speech === 'unavailable') return noMic();
+  if (!SR || grant.speech === 'unavailable' || (MOBILE && !ALONE && grant.speech !== 'granted')) return noMic();
   engine = 'browser'; ev('Weg: Spracherkennung des Browsers');
   $('mic').disabled = false;
   if (!quiet) say('Drücke noch einmal, ich nutze jetzt die Spracherkennung des Browsers');
@@ -445,7 +451,7 @@ function useDict(d) {
 
 // Weg 2: Spracherkennung des Browsers
 let rec = null, want = false, quick = 0, begun = false, guard = 0;
-const ANDROID = /Android/.test(navigator.userAgent), MOBILE = ANDROID || /iPhone|iPad|Mobile/.test(navigator.userAgent);
+const ANDROID = /Android/.test(navigator.userAgent), MOBILE = ANDROID || /iPhone|iPad|Mobile/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 const RECERR = {
   'not-allowed': 'Mikrofon ist nicht erlaubt. Prüfe das Schloss- oder Mikrofonsymbol in der Adressleiste, dann noch einmal drücken.',
   'service-not-allowed': 'Spracherkennung ist hier nicht erlaubt', 'audio-capture': 'Kein Mikrofon gefunden',
@@ -515,14 +521,50 @@ async function ask(names) {
 $('mic').onclick = () => {
   ev('Mikrofonknopf gedrückt');
   wakeLocal();
+  if (engine === 'none') {
+    if (!perm || grant.sample !== 'prompt') return follow(true);
+    // Erst Claude erlauben, sonst klappt der Dialog beim ersten Satz die Tastatur zu.
+    say(ALLOW + '. Das ist nur einmal nötig.');
+    return void perm.request(['sample']).catch(() => null).then(got => {
+      Object.assign(grant, got || {}); ev('Freigabe: sample ' + (got?.sample || 'offen'));
+      say(grant.sample === 'granted' ? 'Freigegeben. Jetzt noch einmal antippen, dann das Mikrofon der Tastatur drücken.' : 'Ohne die Freigabe für Claude kann ich nicht übersetzen. Drücke noch einmal.');
+    });
+  }
   if (engine === 'claude' && dict.active()) return void dict.stop();
   if (engine === 'browser' && listening) return recStop();
   const names = [engine === 'claude' ? 'dictation' : 'speech', 'sample'].filter(n => grant[n] === 'prompt');
   if (perm && names.length) ask(names); else begin();
 };
 
+/* ---------- Tastatur-Diktat: übersetzt in jeder Pause, was neu dazukam ---------- */
+let following = false, taken = 0, tick = 0;   // taken: schon übernommene Wörter
+const wordsOf = text => text.trim().split(/\s+/).filter(Boolean);
+function follow(on) {
+  if (on) $('typed').focus();                 // öffnet die Tastatur, muss direkt im Fingertipp passieren
+  if (on === following) return;
+  following = on; taken = 0; clearTimeout(tick);
+  document.body.classList.toggle('keys', on);
+  $('typed').placeholder = on ? 'Mikrofon der Tastatur drücken' : 'Oder eintippen';
+  ev(on ? 'Tastatur-Diktat an' : 'Tastatur-Diktat aus');
+}
+// Gezählt wird in Wörtern, weil Tastaturen Satzzeichen und Großschreibung nachträglich ändern.
+// Das Feld bleibt dabei unangetastet, sonst bricht das Diktat ab.
+function takeNew() {
+  const all = wordsOf($('typed').value), fresh = all.slice(taken).join(' ');
+  taken = all.length;
+  if (fresh) { count.satz++; add(fresh, true); }
+}
+function heardKeys() {
+  const n = wordsOf($('typed').value).length;
+  if (n < taken) taken = n;
+  $('typed').scrollTop = $('typed').scrollHeight;
+  clearTimeout(tick); tick = setTimeout(takeNew, 1500);
+}
+$('typed').onblur = () => { if (following) { takeNew(); $('typed').value = ''; grow(); follow(false); } };
+
 /* ---------- Eintippen ---------- */
 function submit() {
+  if (following) { takeNew(); $('typed').value = ''; taken = 0; clearTimeout(tick); return grow(); }
   const parts = [];
   for (const p of $('typed').value.split(/\n+/)) {
     if (parts.length && parts.at(-1).length + p.length < 1200) parts[parts.length - 1] += ' ' + p; else parts.push(p);
@@ -532,7 +574,7 @@ function submit() {
 }
 function grow() { const t = $('typed'); t.style.height = '48px'; if (t.scrollHeight > 50) t.style.height = Math.min(t.scrollHeight + 4, 140) + 'px'; }
 $('form').onsubmit = e => { e.preventDefault(); wakeLocal(); submit(); };
-$('typed').oninput = () => { grow(); hot?.snapshot?.(() => ({typed: $('typed').value})); };
+$('typed').oninput = () => { grow(); if (following) heardKeys(); hot?.snapshot?.(() => ({typed: $('typed').value})); };
 $('typed').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); wakeLocal(); submit(); } };
 $('deep').onchange = store;
 
@@ -568,7 +610,7 @@ const saetze = n => n === 1 ? '1 Satz' : n + ' Sätze';
 const facts = () => {
   const mic = engine === 'claude' ? 'dictation' : 'speech';
   return [
-    ['Hören', {claude: 'Claude-Diktat', browser: 'Spracherkennung des Browsers', none: 'in dieser Ansicht nicht möglich'}[engine] || 'wird geprüft'],
+    ['Hören', {claude: 'Claude-Diktat', browser: 'Spracherkennung des Browsers', none: MOBILE ? 'Mikrofon der Tastatur' : 'in dieser Ansicht nicht möglich'}[engine] || 'wird geprüft'],
     ['Mikrofon', ALONE ? 'fragt der Browser' : GRANTS[grant[mic]] || 'unbekannt'],
     ['Übersetzen', ALONE ? (window.Translator ? 'im Browser eingebaut' : 'in diesem Browser nicht möglich') : 'Claude, ' + (GRANTS[grant.sample] || 'unbekannt')],
     ['Gehört', `${saetze(count.satz)}, ${count.teil} Zwischenstände`],
@@ -582,7 +624,7 @@ $('diag').onclick = () => openCheck($('check').hidden);
 $('diagclose').onclick = () => openCheck(false);
 $('probe').onclick = () => { wakeLocal(); add('Goedemorgen, hoor je mij goed?', false); };
 $('diagcopy').onclick = async () => {
-  const text = ['Diagnose Übersetzer v2', ...facts().map(f => f.join(': ')), 'Browser: ' + navigator.userAgent, '', ...trace].join('\n');
+  const text = ['Diagnose Übersetzer v3', ...facts().map(f => f.join(': ')), 'Browser: ' + navigator.userAgent, '', ...trace].join('\n');
   try { await navigator.clipboard.writeText(text); toast('Diagnose kopiert'); } catch { toast('Kopieren geht hier nicht, mach einen Screenshot'); }
 };
 
