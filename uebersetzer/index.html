@@ -36,6 +36,11 @@ h1{margin:0;font-size:clamp(24px,2.7vw,36px);line-height:1.05;font-weight:800;le
 #typed{flex:1;resize:none;height:48px;max-height:140px;padding:11px 14px;border:2px solid var(--orink);border-radius:12px;background:#fff;color:#17110d;line-height:1.4}
 #typed::placeholder{color:#6a5a50;opacity:1}
 #say form button{height:48px;border:0;border-radius:12px;background:var(--orink);color:#fff;font-weight:700;padding:0 16px}
+#foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 16px}
+#diag{border:0;background:none;padding:0;font-size:15px;font-weight:700;text-decoration:underline;text-underline-offset:3px}
+#check{padding:12px clamp(16px,3.5vw,52px);border-bottom:1px solid var(--line);font-size:15px;max-height:55%;overflow-y:auto;flex:none}
+#facts{margin:0 0 8px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 16px}#facts dt{color:var(--mute)}#facts dd{margin:0;overflow-wrap:anywhere}
+.t.go{background:var(--blue);color:var(--bg)}.t.go:hover{background:var(--blue)}
 #say label.opt{display:flex;align-items:center;gap:10px;min-height:44px;font-size:15px;cursor:pointer}
 #deep{width:22px;height:22px;margin:0;accent-color:var(--orink);flex:none}
 
@@ -60,7 +65,6 @@ h1{margin:0;font-size:clamp(24px,2.7vw,36px);line-height:1.05;font-weight:800;le
 .ed{margin-top:12px}
 .ed textarea{display:block;width:100%;min-height:92px;padding:12px;border:2px solid var(--blue);border-radius:12px;background:var(--bg);resize:vertical;line-height:1.45}
 .ed div{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
-.ed .go{background:var(--blue);color:var(--bg)}.ed .go:hover{background:var(--blue)}
 #toast{position:fixed;z-index:3;left:50%;bottom:20px;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 32px);display:flex;align-items:center;gap:6px;padding:4px 8px 4px 18px;border-radius:14px;background:var(--ink);color:var(--bg);font-size:15px}
 #toast button{border:0;background:none;font-weight:800;padding:0 12px;text-decoration:underline;text-underline-offset:3px}
 
@@ -72,7 +76,6 @@ h1{margin:0;font-size:clamp(24px,2.7vw,36px);line-height:1.05;font-weight:800;le
  #talk{flex:none;display:grid;grid-template-columns:84px minmax(0,1fr);grid-template-rows:auto auto;gap:0 20px;text-align:left;justify-content:stretch;align-items:start}
  #mic{--ring:.4;width:84px;grid-row:1/3;align-self:center}
  #state{margin:0;align-self:end;font-size:17px}#live{font-size:16px;max-height:4.2em;min-height:2.8em;max-width:none}
- #say label.opt{min-height:36px}
  #toast{bottom:auto;top:66px}
 }
 @media(max-height:560px) and (min-width:821px){#mic{width:96px}#say{gap:8px}}
@@ -95,7 +98,10 @@ h1{margin:0;font-size:clamp(24px,2.7vw,36px);line-height:1.05;font-weight:800;le
    <textarea id="typed" lang="nl" rows="1" aria-label="Niederländischen Text eingeben" placeholder="Oder eintippen"></textarea>
    <button type="submit">Übersetzen</button>
   </form>
-  <label class="opt" for="deep"><input type="checkbox" id="deep">Gründlicher übersetzen, dauert länger</label>
+  <div id="foot">
+   <label class="opt" for="deep"><input type="checkbox" id="deep">Gründlicher, aber langsamer</label>
+   <button id="diag" type="button" aria-expanded="false" aria-controls="check">Selbsttest</button>
+  </div>
  </section>
  <section id="read" aria-label="Übersetzung">
   <div id="bar">
@@ -105,6 +111,10 @@ h1{margin:0;font-size:clamp(24px,2.7vw,36px);line-height:1.05;font-weight:800;le
    <button class="t" id="clear" type="button">Leeren</button>
   </div>
   <div id="note" hidden><p id="notetext"></p><button class="t" id="resume" type="button">Weiter übersetzen</button></div>
+  <div id="check" hidden>
+   <dl id="facts"></dl>
+   <div><button class="t go" id="probe" type="button">Testsatz übersetzen</button><button class="t" id="diagcopy" type="button">Diagnose kopieren</button><button class="t" id="diagclose" type="button">Schließen</button></div>
+  </div>
   <ol id="list" role="log" aria-label="Deutsche Übersetzung"></ol>
  </section>
 </main>
@@ -135,6 +145,24 @@ function store() {
   try { localStorage.setItem(KEY, JSON.stringify({segs, deep: $('deep').checked})); } catch {}
 }
 
+/* ---------- Freigaben und Selbsttest ---------- */
+const use = name => window.claude?.use ? window.claude.use(name).catch(() => null) : Promise.resolve(null);
+const within = (promise, ms) => Promise.race([promise, new Promise(ok => setTimeout(ok, ms, null))]);
+const ALONE = !window.claude?.use;      // direkt im Browser geöffnet, ohne claude.ai
+const ALLOW = 'Im Fenster auf „Allow“ oder „Erlauben“ drücken';
+const grant = {};                       // Stand je Freigabe: granted, prompt, denied, unavailable
+let perm = null;
+const trace = [], count = {teil: 0, satz: 0, de: 0};
+let lastError = '';
+function ev(text) {                     // nur Ereignisse, nie Gesprochenes
+  trace.push(new Date().toLocaleTimeString('de-DE') + ' ' + text);
+  if (trace.length > 25) trace.shift();
+  if (!$('check').hidden) paintCheck();
+}
+async function readGrants(...names) {
+  if (perm) for (const n of names) grant[n] = await within(perm.state(n).catch(() => null), 2500) || grant[n];
+}
+
 /* ---------- Anzeige ---------- */
 const time = at => new Date(at).toLocaleTimeString('de-DE', {hour: '2-digit', minute: '2-digit'});
 function el(tag, cls, text) {
@@ -156,7 +184,7 @@ function paintText(s) {
   if (!r) return;
   const stick = nearEnd();
   r.de.className = 'de' + (s.st === 'err' ? ' err' : s.st === 'done' || s.de ? '' : ' wait');
-  r.de.textContent = s.st === 'err' ? s.msg : s.de || (s.st === 'run' ? 'Übersetze' : 'Wartet auf Übersetzung');
+  r.de.textContent = s.st === 'err' ? s.msg : s.de || (s.st !== 'run' ? 'Wartet auf Übersetzung' : grant.sample === 'prompt' ? ALLOW : 'Übersetze');
   r.nl.textContent = s.nl;
   r.li.setAttribute('aria-busy', s.st === 'run');
   if (stick) toEnd();
@@ -241,16 +269,35 @@ function remove(list) {
 $('undo').onclick = () => { const u = undoState; $('toast').hidden = true; undoState = null; u?.(); };
 
 /* ---------- Übersetzen ---------- */
-const sampleReady = window.claude?.use ? window.claude.use('sample').catch(() => null) : Promise.resolve(null);
+const sampleReady = use('sample');
+// Ohne claude.ai: Übersetzer, der in Chrome und Edge am Rechner eingebaut ist. Lädt beim ersten Mal ein Sprachpaket.
+let local = null;
+function wakeLocal() {
+  if (!ALONE || local || !window.Translator) return;
+  ev('Sprachpaket angefordert');
+  local = window.Translator.create({sourceLanguage: 'nl', targetLanguage: 'de', monitor(m) {
+    m.addEventListener('downloadprogress', e => toast(`Sprachpaket lädt: ${Math.round(e.loaded * 100)} %`));
+  }});
+  local.catch(e => { ev('Sprachpaket: ' + (e?.name || e)); local = null; });
+}
+async function viaBrowser(s, onText) {
+  if (!window.Translator) throw {code: 'no_translator'};
+  wakeLocal();
+  try { const text = await (await local).translate(s.nl); onText(text); return {text}; }
+  catch (e) { throw {code: 'local_' + (e?.name || 'Error')}; }
+}
 const GONE = {
   not_granted: 'Claude ist für diese Seite nicht erlaubt. Erlaube es in den Berechtigungen der Seite und lade neu.',
   sampling_disabled: 'Claude ist für dieses Konto nicht verfügbar.',
+  no_translator: 'Dieser Browser kann nicht selbst übersetzen. Nimm Chrome oder Edge am Rechner, oder die Seite in claude.ai.',
 };
 const FAIL = {
   rate_limited: 'Zu viele Anfragen oder Nutzungslimit erreicht. Warte kurz.',
+  local_NotAllowedError: 'Das Sprachpaket für Deutsch muss noch geladen werden.',
+  local_NotSupportedError: 'Dein Browser hat Niederländisch zu Deutsch nicht im Angebot. Aktualisiere Chrome.',
   session_expired: 'Deine Anmeldung ist abgelaufen. Melde dich bei Claude neu an.',
 };
-const PERMANENT = ['not_granted', 'sampling_disabled', 'not_declared', 'capability_disabled', 'capability_removed'];
+const PERMANENT = ['no_translator', 'not_granted', 'sampling_disabled', 'not_declared', 'capability_disabled', 'capability_removed'];
 
 function task(s) {
   const i = segs.indexOf(s);
@@ -275,21 +322,24 @@ async function pump() {
   busy = s; s.st = 'run'; paintText(s);
   const my = ctl = new AbortController();
   const sample = await sampleReady;
-  if (!sample) {
+  if (!sample && !ALONE) {
+    lastError = 'Claude nicht verfügbar'; ev(lastError);
     busy = null; s.st = 'wait';
-    blocked = 'Übersetzt wird nur, wenn du die Seite in claude.ai öffnest und angemeldet bist.';
+    blocked = 'Claude ist in dieser Ansicht nicht erreichbar. Bist du bei claude.ai angemeldet?';
     render(); return;
   }
   try {
     const deep = s.deep || $('deep').checked;
-    const {text, truncated} = await sample(task(s), {
-      modelTier: deep ? 'default' : 'quick', cache: false, signal: my.signal,
-      onText: ({text}) => { s.de = text; paintText(s); },
-    });
+    const show = text => { s.de = text; grant.sample = 'granted'; paintText(s); };
+    const {text, truncated} = await (sample ? sample(task(s), {
+      modelTier: deep ? 'default' : 'quick', cache: false, signal: my.signal, onText: ({text}) => show(text),
+    }) : viaBrowser(s, show));
     s.de = text.trim() + (truncated ? ' […]' : ''); s.st = 'done';
+    count.de++; ev('Satz übersetzt');
     if (truncated) toast('Text war zu lang, die Übersetzung ist gekürzt');
   } catch (e) {
     const code = e?.code;
+    if (code !== 'cancelled') { lastError = 'Übersetzen: ' + (code || e); ev(lastError); }
     if (code === 'cancelled') { if (s.st === 'run') { s.st = 'wait'; s.de = ''; } }
     else if (PERMANENT.includes(code)) { s.st = 'wait'; s.de = ''; blocked = GONE[code] || 'Claude ist in dieser Ansicht nicht verfügbar.'; }
     else if (code === 'refused' || code === 'empty_completion') { s.st = 'err'; s.de = ''; s.msg = 'Dieser Satz ließ sich nicht übersetzen. Bearbeite ihn und versuche es noch einmal.'; }
@@ -300,6 +350,7 @@ async function pump() {
   pump();
 }
 function resume() {
+  wakeLocal();
   halted = false;
   for (const s of segs) if (s.st === 'err') { s.st = 'wait'; s.msg = ''; }
   render(); pump();
@@ -325,59 +376,78 @@ function showLive() {
 function flush() { clearTimeout(pause); pause = 0; const t = buf; buf = ''; showLive(); add(t, true); }
 function settle() { clearTimeout(pause); if (buf.trim()) pause = setTimeout(flush, 1300); }
 let lvl = 0;
+let words = 0, deaf = 0;                // deaf: Zeitgeber für "ich höre nichts"
+function listenFor() {
+  clearTimeout(deaf);
+  deaf = setTimeout(() => { ev('12 s nichts gehört'); say('Ich höre noch nichts. Läuft der Ton laut genug, und ist das richtige Mikrofon gewählt?'); }, 12000);
+}
+function heard(kind) {
+  count[kind]++; words++; clearTimeout(deaf);
+  if (words === 1) { ev('erste Worte gehört'); say('Ich höre zu'); }
+}
 function heardPartial(text) {
+  if (text) heard('teil');
   if (text !== guess && text) { lvl = lvl > .6 ? .25 : 1; $('mic').style.setProperty('--lvl', lvl); }
   guess = text; showLive();
   if (text) clearTimeout(pause); else { $('mic').style.setProperty('--lvl', 0); settle(); }
 }
 function heardFinal(text) {
+  heard('satz');
   buf += (buf && !/^\s/.test(text) ? ' ' : '') + text; guess = ''; showLive();
   if (/[.!?…]["”']?\s*$/.test(buf) || buf.length > 240) flush(); else settle();
 }
 
 /* ---------- Zuhören: zwei Wege ---------- */
-let engine = null, dict = null, listening = false;
+let engine = null, dict = null, listening = false, phase = 'idle';
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 const IDLE = 'Antippen und sprechen lassen';
-const NOMIC = 'Kein Mikrofon in dieser Ansicht. Öffne die Seite in Chrome, oder diktiere mit deiner Handytastatur auf Niederländisch ins Textfeld.';
+const NOMIC = 'Diese Ansicht gibt kein Mikrofon frei. Öffne die Seite in Chrome am Rechner, oder diktiere mit niederländischer Tastatur ins Textfeld.';
 const say = text => { $('state').textContent = text; };
 
 function setState(st, text) {
-  listening = st !== 'idle';
+  if (st !== phase) ev('Mikrofon: ' + st + (text ? ' (' + text + ')' : ''));
+  phase = st; listening = st !== 'idle';
+  clearTimeout(deaf);
+  if (st === 'listening') { words = 0; listenFor(); }
   $('mic').setAttribute('aria-pressed', listening);
   $('mic').setAttribute('aria-label', listening ? 'Zuhören beenden' : 'Zuhören starten');
   $('mic').style.setProperty('--lvl', 0);
   say(text || {idle: IDLE, starting: 'Mikrofon startet', listening: 'Ich höre zu', finishing: 'Letzte Worte kommen noch'}[st]);
   if (st === 'idle') { if (guess) { buf += ' ' + guess; guess = ''; } flush(); }
 }
-function noMic() { engine = null; $('mic').disabled = true; say(NOMIC); }
-function toBrowser() {
-  if (!SR) return noMic();
-  engine = 'browser'; say('Tippe noch einmal, ich nutze jetzt die Spracherkennung des Browsers');
+const AGAIN = 'Freigegeben. Jetzt drücken und sprechen lassen';
+function noMic() { engine = 'none'; $('mic').disabled = true; say(NOMIC); ev('kein Mikrofon in dieser Ansicht'); }
+async function toBrowser(quiet) {
+  if (SR) await readGrants('speech');
+  if (!SR || grant.speech === 'unavailable') return noMic();
+  engine = 'browser'; ev('Weg: Spracherkennung des Browsers');
+  $('mic').disabled = false;
+  if (!quiet) say('Drücke noch einmal, ich nutze jetzt die Spracherkennung des Browsers');
 }
 
 // Weg 1: Diktat von Claude, fest auf Niederländisch
 const END = {
   hidden: 'Angehalten, weil die Seite im Hintergrund war', time_limit: 'Nach 60 Minuten angehalten, einfach neu starten',
-  not_granted: 'Mikrofon ist nicht erlaubt', dismissed: 'Noch nicht erlaubt, tippe noch einmal',
+  no_gesture: AGAIN, not_granted: 'Mikrofon ist abgelehnt. Erlaube es im Menü „…“ über der Seite und lade neu.', dismissed: 'Noch nicht erlaubt, tippe noch einmal',
   rate_limited: 'Mikrofon ist gerade belegt, versuche es gleich noch einmal', upstream_error: 'Verbindung verloren, tippe noch einmal',
 };
 function dictEnd(reason) {
+  if (reason && !/stopped|no_gesture/.test(reason)) { lastError = 'Diktat: ' + reason; ev(lastError); }
   if (reason === 'unavailable') { setState('idle'); toBrowser(); }
   else setState('idle', END[reason]);
 }
 function useDict(d) {
-  dict = d; engine = 'claude';
+  dict = d; engine = 'claude'; ev('Weg: Claude-Diktat');
   d.onPartial(({text}) => heardPartial(text));
   d.onFinal(({text}) => heardFinal(text));
   d.onState(({state, reason}) => { if (engine === 'claude') state === 'idle' ? dictEnd(reason) : setState(state); });
 }
 
 // Weg 2: Spracherkennung des Browsers
-let rec = null, want = false, quick = 0;
+let rec = null, want = false, quick = 0, begun = false, guard = 0;
 const ANDROID = /Android/.test(navigator.userAgent), MOBILE = ANDROID || /iPhone|iPad|Mobile/.test(navigator.userAgent);
 const RECERR = {
-  'not-allowed': 'Mikrofon ist nicht erlaubt. Gerade freigegeben? Dann tippe noch einmal.',
+  'not-allowed': 'Mikrofon ist nicht erlaubt. Prüfe das Schloss- oder Mikrofonsymbol in der Adressleiste, dann noch einmal drücken.',
   'service-not-allowed': 'Spracherkennung ist hier nicht erlaubt', 'audio-capture': 'Kein Mikrofon gefunden',
   'language-not-supported': 'Dieser Browser versteht kein Niederländisch', network: 'Keine Verbindung zur Spracherkennung',
 };
@@ -386,7 +456,10 @@ function recStart() {
   let got = false, stopText = '';
   rec = new SR();
   rec.lang = 'nl-NL'; rec.interimResults = true; rec.continuous = !MOBILE;
-  rec.onstart = () => setState('listening');
+  begun = false;
+  rec.onstart = () => { begun = true; clearTimeout(guard); if (phase !== 'listening') setState('listening'); };
+  // Ist die Freigabe noch offen, startet der Browser ohne jede Meldung nicht.
+  clearTimeout(guard); guard = setTimeout(() => { if (want && !begun) { ev('Start wartet auf Freigabe'); say('Wartet auf deine Freigabe. ' + ALLOW + '.'); } }, 2500);
   rec.onresult = e => {
     got = true;
     let p = '';
@@ -397,8 +470,9 @@ function recStart() {
     }
     heardPartial(p);
   };
-  rec.onerror = e => { if (RECERR[e.error]) { want = false; stopText = RECERR[e.error]; } };
+  rec.onerror = e => { if (e.error !== 'no-speech' && e.error !== 'aborted') { lastError = 'Browser-Erkennung: ' + e.error; ev(lastError); } if (RECERR[e.error]) { want = false; stopText = RECERR[e.error]; } };
   rec.onend = () => {
+    clearTimeout(guard);
     if (guess) heardFinal(' ' + guess.trim());
     quick = !got && Date.now() - began < 1000 ? quick + 1 : 0;
     if (want && quick < 4) return void setTimeout(() => want ? recStart() : setState('idle'), 200);
@@ -408,17 +482,43 @@ function recStart() {
   try { rec.start(); } catch { want = false; setState('idle', 'Mikrofon ließ sich nicht starten'); }
 }
 
-$('mic').onclick = () => {
+function recStop() {
+  want = false; clearTimeout(guard);
+  const r = rec, drop = () => { r.onstart = r.onresult = r.onerror = r.onend = null; try { r.abort(); } catch {} setState('idle'); };
+  if (!begun || phase === 'finishing') return drop();
+  setState('finishing');
+  try { r.stop(); } catch {}
+  guard = setTimeout(() => { if (phase === 'finishing') drop(); }, 2500);
+}
+
+function begin() {
   if (engine === 'claude') {
-    if (dict.active()) return void dict.stop();
     dict.start({language: 'nl'}).catch(e => {
       if (e?.code === 'stopped') return;
       if (engine === 'claude') dictEnd(e?.code in END || e?.code === 'unavailable' ? e.code : 'upstream_error');
     });
-  } else if (engine === 'browser') {
-    if (listening) { want = false; setState('finishing'); rec.stop(); }
-    else { want = true; quick = 0; setState('starting'); recStart(); }
-  }
+  } else { want = true; quick = 0; setState('starting'); recStart(); }
+}
+// Alle offenen Freigaben auf einmal holen, bevor zugehört wird.
+const ASKED = 'nl-de-gefragt';
+async function ask(names) {
+  const mic = engine === 'claude' ? 'dictation' : 'speech';
+  say(ALLOW + '. Das ist nur einmal nötig.'); ev('Freigabe angefragt: ' + names);
+  try { localStorage.setItem(ASKED, Date.now()); } catch {}   // Browser-Freigabe lädt die Seite neu
+  let got = {};
+  try { got = await perm.request(names) || {}; } catch (e) { ev('Freigabe: ' + (e?.code || e)); }
+  Object.assign(grant, got);
+  ev('Freigabe: ' + names.map(n => n + ' ' + (got[n] || 'offen')).join(', '));
+  if (grant[mic] === 'granted') begin();
+  else say(grant[mic] === 'denied' ? END.not_granted : 'Noch nicht freigegeben. Drücke noch einmal und dann auf „Allow“ oder „Erlauben“.');
+}
+$('mic').onclick = () => {
+  ev('Mikrofonknopf gedrückt');
+  wakeLocal();
+  if (engine === 'claude' && dict.active()) return void dict.stop();
+  if (engine === 'browser' && listening) return recStop();
+  const names = [engine === 'claude' ? 'dictation' : 'speech', 'sample'].filter(n => grant[n] === 'prompt');
+  if (perm && names.length) ask(names); else begin();
 };
 
 /* ---------- Eintippen ---------- */
@@ -431,9 +531,9 @@ function submit() {
   $('typed').value = ''; grow();
 }
 function grow() { const t = $('typed'); t.style.height = '48px'; if (t.scrollHeight > 50) t.style.height = Math.min(t.scrollHeight + 4, 140) + 'px'; }
-$('form').onsubmit = e => { e.preventDefault(); submit(); };
+$('form').onsubmit = e => { e.preventDefault(); wakeLocal(); submit(); };
 $('typed').oninput = () => { grow(); hot?.snapshot?.(() => ({typed: $('typed').value})); };
-$('typed').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); } };
+$('typed').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); wakeLocal(); submit(); } };
 $('deep').onchange = store;
 
 /* ---------- Mitnehmen ---------- */
@@ -462,6 +562,30 @@ $('save').onclick = async () => {
   }
 };
 
+/* ---------- Selbsttest ---------- */
+const GRANTS = {granted: 'erlaubt', prompt: 'noch nicht gefragt', denied: 'abgelehnt', unavailable: 'in dieser Ansicht nicht möglich'};
+const saetze = n => n === 1 ? '1 Satz' : n + ' Sätze';
+const facts = () => {
+  const mic = engine === 'claude' ? 'dictation' : 'speech';
+  return [
+    ['Hören', {claude: 'Claude-Diktat', browser: 'Spracherkennung des Browsers', none: 'in dieser Ansicht nicht möglich'}[engine] || 'wird geprüft'],
+    ['Mikrofon', ALONE ? 'fragt der Browser' : GRANTS[grant[mic]] || 'unbekannt'],
+    ['Übersetzen', ALONE ? (window.Translator ? 'im Browser eingebaut' : 'in diesem Browser nicht möglich') : 'Claude, ' + (GRANTS[grant.sample] || 'unbekannt')],
+    ['Gehört', `${saetze(count.satz)}, ${count.teil} Zwischenstände`],
+    ['Übersetzt', saetze(count.de)],
+    ['Letzter Fehler', lastError || 'keiner'],
+  ];
+};
+function paintCheck() { $('facts').replaceChildren(...facts().flatMap(([a, b]) => [el('dt', '', a), el('dd', '', b)])); }
+function openCheck(open) { $('check').hidden = !open; $('diag').setAttribute('aria-expanded', open); if (open) paintCheck(); }
+$('diag').onclick = () => openCheck($('check').hidden);
+$('diagclose').onclick = () => openCheck(false);
+$('probe').onclick = () => { wakeLocal(); add('Goedemorgen, hoor je mij goed?', false); };
+$('diagcopy').onclick = async () => {
+  const text = ['Diagnose Übersetzer v2', ...facts().map(f => f.join(': ')), 'Browser: ' + navigator.userAgent, '', ...trace].join('\n');
+  try { await navigator.clipboard.writeText(text); toast('Diagnose kopiert'); } catch { toast('Kopieren geht hier nicht, mach einen Screenshot'); }
+};
+
 /* ---------- Start ---------- */
 const hot = window.claude?.hot;
 function start(d) {
@@ -475,15 +599,22 @@ function start(d) {
 }
 hot?.ready ? hot.ready(start) : start(hot?.data ?? {});
 
-const use = name => window.claude?.use ? window.claude.use(name).catch(() => null) : Promise.resolve(null);
 use('downloads').then(d => { downloads = d; $('save').hidden = !d; });
-function ready() { $('mic').disabled = false; say(IDLE); }
-const wait = setTimeout(() => { if (!engine && SR) { engine = 'browser'; ready(); } }, 4000);
-use('dictation').then(d => {
-  clearTimeout(wait);
-  if (d && !listening) { useDict(d); ready(); }
-  else if (!engine) { if (SR) { engine = 'browser'; ready(); } else noMic(); }
-});
+async function choose() {
+  const dictReady = use('dictation');
+  const [d, p] = await Promise.all([within(dictReady, 6000), within(use('permissions'), 6000)]);
+  perm = p;
+  await readGrants('sample');
+  if (d) { await readGrants('dictation'); useDict(d); $('mic').disabled = false; } else await toBrowser(true);
+  if (engine === 'none') return;
+  let asked = 0;
+  try { asked = Number(localStorage.getItem(ASKED)); localStorage.removeItem(ASKED); } catch {}
+  const mic = engine === 'claude' ? 'dictation' : 'speech';
+  say(Date.now() - asked < 180000 && grant[mic] === 'granted' ? AGAIN : grant[mic] === 'prompt' ? 'Drücken und einmal freigeben' : IDLE);
+  // Kommt das Claude-Diktat verspätet, ist es trotzdem der bessere Weg.
+  if (!d) dictReady.then(async late => { if (late && !listening) { await readGrants('dictation'); useDict(late); $('mic').disabled = false; say(IDLE); } });
+}
+choose();
 }
 </script>
 </body>
