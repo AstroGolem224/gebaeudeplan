@@ -11,6 +11,7 @@ Schemaplan einer Doppelhaushälfte, abgeleitet aus 31 Fotos (EG, OG, DG) und Ang
 | `plan/index.html` | Interaktiver Schemaplan (SVG, keine Abhängigkeiten) |
 | `docs/00-aufnahme.md` | Fotoanalyse, Korrekturen, offene Fragen |
 | `docs/01-plan-konzept.md` | Koordinaten, Methode, Phasen und Tasks |
+| `docs/02-wlan-check.md` | Sicherheitscheck fürs eigene WLAN, als Haiku |
 
 ## Nächste Schritte
 1. Offene Fragen in `docs/00-aufnahme.md` beantworten.
